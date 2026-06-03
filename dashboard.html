@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GadgetsGhatao - Clinical Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --bg-color: #f4f7f6;
+            --surface-color: #ffffff;
+            --border-color: #dee2e6;
+            --text-color: #333333;
+        }
+
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background-color: var(--bg-color); color: var(--text-color); padding: 20px; margin: 0; }
+        .container { max-width: 1200px; margin: 0 auto; background: var(--surface-color); padding: 30px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        h1 { color: var(--primary-color); border-bottom: 2px solid var(--secondary-color); padding-bottom: 10px; }
+        
+        .controls { display: flex; justify-content: space-between; margin-bottom: 20px; align-items: center; }
+        input[type="text"] { padding: 10px; width: 300px; border: 1px solid var(--border-color); border-radius: 4px; }
+        button { background-color: var(--secondary-color); color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s;}
+        button:hover { background-color: #2980b9; }
+        .btn-small { padding: 6px 12px; font-size: 0.9em; background-color: var(--primary-color); }
+        .btn-small:hover { background-color: #1a252f; }
+        .btn-pdf { background-color: #27ae60; margin-right: 10px; }
+        .btn-pdf:hover { background-color: #2ecc71; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid var(--border-color); padding: 12px; text-align: left; }
+        th { background-color: var(--primary-color); color: white; position: sticky; top: 0; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        tr:hover { background-color: #f1f1f1; }
+
+        .loading { text-align: center; padding: 40px; font-size: 1.2rem; color: var(--secondary-color); font-weight: bold; }
+        .error { color: #e74c3c; text-align: center; padding: 20px; }
+        
+        .badge { padding: 5px 10px; border-radius: 15px; font-size: 0.85em; font-weight: bold; color: white; display: inline-block;}
+        .badge.normal { background-color: #27ae60; }
+        .badge.classical { background-color: #f39c12; }
+        .badge.virtual { background-color: #e74c3c; }
+        .badge.borderline { background-color: #95a5a6; }
+
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6); z-index: 1000; justify-content: center; align-items: center;
+        }
+        .modal-content {
+            background: #fff; width: 90%; max-width: 900px; height: 90vh;
+            border-radius: 8px; padding: 20px; display: flex; flex-direction: column;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; margin-bottom: 15px; }
+        
+        .printable-area { overflow-y: auto; flex-grow: 1; padding-right: 15px; }
+        .pdf-header { display: none; text-align: center; margin-bottom: 20px; border-bottom: 2px solid #333; padding-bottom: 10px; }
+        .qa-block { margin-bottom: 15px; page-break-inside: avoid; }
+        .question-text { font-weight: bold; color: var(--primary-color); margin-bottom: 3px; }
+        .answer-text { color: #444; margin-left: 20px; padding: 5px 10px; background: #f9f9f9; border-left: 3px solid var(--secondary-color); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>GadgetsGhatao Biomarker Database</h1>
+    
+    <div class="controls">
+        <input type="text" id="searchInput" placeholder="Search by Patient ID...">
+        <button onclick="fetchData()">↻ Refresh Data</button>
+    </div>
+
+    <div id="loading" class="loading">Fetching patient records and raw responses...</div>
+    <div id="error" class="error" style="display: none;"></div>
+
+    <div style="overflow-x: auto; max-height: 600px;">
+        <table id="dataTable" style="display: none;">
+            <thead>
+                <tr>
+                    <th>Patient ID</th>
+                    <th>WSV (Screen Vol)</th>
+                    <th>SDS (Dependency)</th>
+                    <th>ATS (Autism Traits)</th>
+                    <th>PMI (Parental Med)</th>
+                    <th>Classification</th>
+                    <th>Raw Data</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal-overlay" id="detailsModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="modalTitle" style="margin: 0; color: var(--primary-color);">Patient Answers</h2>
+            <div>
+                <button class="btn-pdf" onclick="generatePDF()">📄 Save as PDF</button>
+                <button class="btn-small close-btn" onclick="closeModal()" style="background:#e74c3c;">Close (X)</button>
+            </div>
+        </div>
+        
+        <div class="printable-area" id="printableArea">
+            <div class="pdf-header" id="pdfHeader">
+                <h2>Clinical Assessment Report</h2>
+                <h3 id="pdfPatientId"></h3>
+                <p>Generated on: <span id="pdfDate"></span></p>
+            </div>
+            <div id="modalBody">
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // PASTE YOUR EXACT WEB APP URL HERE
+
+const base = "https://script.google.com/macros/s/";
+const key = "AKfycbzug__HwtUhhbzNnKNvA8QAzGwH-8c2yuLBRIUC3HRtne_Ku2H8LmMNd_ibuZ_MwlRrSw"; // Your unique ID
+const endpoint = "/exec";
+const WEB_APP_URL = base + key + endpoint;
+
+
+    let globalData = [];
+    let currentPatientId = "";
+
+    const questionDictionary = {
+        "q1": "1. Child's Name:",
+        "q2": "2. Child's Date of Birth:",
+        "q3": "3. Age (Years):",
+        "q4": "4. Child's Gender:",
+        "q5": "5. Parents Name:",
+        "q6": "6. Parents Age:",
+        "q7": "7. Primary Caregiver's Highest Level of Education:",
+        "q8": "8. Does your child attend daycare, preschool, or school?",
+        "q9": "9. Educational Qualification:",
+        "q10": "10. Occupation:",
+        "q10_other": "10. Occupation (Other):",
+        "q11": "11. Monthly Family Income:",
+        "q12": "12. On average, how many hours per day do you spend using screens for personal use while your child is awake?",
+        "q13": "13. Number of Family members living in the Household:",
+        "q14": "14. Number of Children in the family:",
+        "q15": "15. Living Arrangement:",
+        "q16": "16. Does any parent work night shifts?",
+        "q17": "17. Is there a history of ASD, speech delay, or other developmental disorders in immediate family members?",
+        "q18": "18. Who is the Primary Caregiver of the child?",
+        "q19": "19. On average, how many hours per day does your child spend under non-parental care?",
+        "q20": "20. What type of childcare services do you use?",
+        "q21": "21. Does your child's caregiver regulate gadget usage?",
+        "q22_smartphone": "22. Does your child have their own personal Smartphone?",
+        "q22_tablet": "22. Does your child have their own personal Tablet?",
+        "q22_computer": "22. Does your child have their own personal Computer/Laptop?",
+        "q22_tv": "22. Does your child have their own personal Television?",
+        "q22_other": "22. Other personal device:",
+        "q23": "23. Is there a TV or internet-connected device in the room where your child sleeps?",
+        "q24": "24. On a typical WEEKDAY, approximately how much time does your child spend using screens for entertainment?",
+        "q25": "25. On a typical WEEKEND DAY, approximately how much time does your child spend using screens for entertainment?",
+        "q26": "26. What does your child usually do on screens?",
+        "q26_other": "26. Other screen activities:",
+        "q27": "27. When your child uses a screen, who are they usually with?",
+        "q28": "28. Is a screen usually on during your family's meals?",
+        "q29": "29. Gets very upset or throws a tantrum when asked to stop using screens.",
+        "q30": "30. Argues or negotiates about screen time rules or limits.",
+        "q31": "31. Becomes irritable, anxious, or angry when they cannot use a screen.",
+        "q32": "32. Prefers to use a screen over playing with toys, friends, or family.",
+        "q33": "33. Complains of being 'bored' or has trouble finding enjoyable things to do without a screen.",
+        "q34": "34. Sneaks screen time or lies about how much time they have spent on a device.",
+        "q35": "35. My child often falls asleep while using a screen or has a screen on in their room when they fall asleep.",
+        "q36": "36. My child's speech and language seem delayed for their age.",
+        "q37": "37. My child has difficulty making or holding eye contact with others.",
+        "q38": "38. My child generally avoids playing with other children.",
+        "q39": "39. My child seems overly hyperactive or has trouble paying attention to non-screen activities.",
+        "q40": "40. Since my child started using screens, they have lost some words or sentences they previously used.",
+        "q41": "41. Did you observe normal social milestones BEFORE the child began heavy screen usage?",
+        "q42": "42. Does your child show extreme distress or unusual reactions to sensory inputs like loud noises, bright lights, or specific clothing textures?",
+        "q43": "43. I try to limit how much I use my own screen when I am interacting with my child.",
+        "q44": "44. We have clear and consistent rules about when, where, and for how long our child can use screens.",
+        "q45": "45. I often use screen time to calm my child down when they are upset or having a tantrum.",
+        "q46": "46. I sometimes offer screen time to my child as a reward for good behavior.",
+        "q47": "47. I am worried about the impact of screens on my child's development and well-being."
+    };
+
+    // Helper function to translate numbers back to words
+    function formatAnswerText(key, value) {
+        if (value === "" || value === null || value === undefined) return "<em>Not Answered</em>";
+        
+        const num = parseInt(value);
+        if (isNaN(num)) return value; // If it's already a text answer, leave it alone.
+
+        const lowerKey = key.toLowerCase();
+        
+        // Translate Screen Time Hours (Q24, Q25)
+        if (lowerKey === 'q24' || lowerKey === 'q25') {
+            const timeMap = ["None", "Less than 30 minutes", "30-60 minutes", "1-2 hours", "2-3 hours", "3-4 hours", "More than 4 hours"];
+            return timeMap[num] || value;
+        }
+
+        const qNum = parseInt(lowerKey.replace('q', ''));
+        
+        // Translate 1-5 Scale (Q29 to Q34)
+        if (qNum >= 29 && qNum <= 34) {
+            const freqMap = ["", "Never", "Rarely", "Sometimes", "Often", "Very Often"];
+            return freqMap[num] || value;
+        }
+
+        // Translate 1-4 Scale (Q35 to Q47)
+        if (qNum >= 35 && qNum <= 47) {
+            const agreeMap = ["", "Strongly Disagree", "Disagree", "Agree", "Strongly Agree"];
+            return agreeMap[num] || value;
+        }
+
+        // If it's a valid number for another field (like age), leave it as a number
+        return value;
+    }
+
+    async function fetchData() {
+        const loading = document.getElementById('loading');
+        const errorDiv = document.getElementById('error');
+        const table = document.getElementById('dataTable');
+        
+        loading.style.display = 'block';
+        table.style.display = 'none';
+        errorDiv.style.display = 'none';
+
+        try {
+            const response = await fetch(WEB_APP_URL);
+            if (!response.ok) throw new Error("Network response was not ok");
+            
+            const data = await response.json();
+            if (data.error) throw new Error(data.error);
+
+            globalData = data;
+            renderTable(globalData);
+            
+            loading.style.display = 'none';
+            table.style.display = 'table';
+
+        } catch (error) {
+            console.error("Fetch error:", error);
+            loading.style.display = 'none';
+            errorDiv.style.display = 'block';
+            errorDiv.innerText = "Error loading data. Make sure Apps Script is deployed as a 'New Version'.";
+        }
+    }
+
+    function getBadgeClass(label) {
+        if (!label) return 'borderline';
+        if (label.includes("Normal")) return 'normal';
+        if (label.includes("Classical")) return 'classical';
+        if (label.includes("Virtual")) return 'virtual';
+        return 'borderline';
+    }
+
+    function renderTable(data) {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        if (data.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">No patient records found.</td></tr>';
+            return;
+        }
+
+        data.forEach((row, index) => {
+            const s = row.scores || {};
+            const pid = s['Patient ID'] || 'N/A';
+            const wsv = s['WSV'] || 0;
+            const sds = s['SDS'] || 0;
+            const ats = s['ATS'] || 0;
+            const pmi = s['PMI'] || 0;
+            const classification = s['Class Label'] || 'Unknown';
+            const badgeClass = getBadgeClass(classification);
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><strong>${pid}</strong></td>
+                <td>${wsv}</td>
+                <td>${sds}</td>
+                <td>${ats}</td>
+                <td>${pmi}</td>
+                <td><span class="badge ${badgeClass}">${classification}</span></td>
+                <td><button class="btn-small" onclick="openModal(${index})">View Report</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function openModal(dataIndex) {
+        const record = globalData[dataIndex];
+        currentPatientId = record.scores['Patient ID'] || 'Unknown Patient';
+        const rawAnswers = record.rawAnswers || {};
+
+        document.getElementById('modalTitle').innerText = `Assessment Report: ${currentPatientId}`;
+        document.getElementById('pdfPatientId').innerText = `Patient ID: ${currentPatientId}`;
+        document.getElementById('pdfDate').innerText = new Date().toLocaleDateString();
+        
+        const modalBody = document.getElementById('modalBody');
+        modalBody.innerHTML = '';
+
+        if (Object.keys(rawAnswers).length === 0) {
+            modalBody.innerHTML = `<div>No raw data found for this patient ID.</div>`;
+        } else {
+            for (const [key, value] of Object.entries(rawAnswers)) {
+                const lowerKey = key.toLowerCase();
+                if (lowerKey === 'patient id') continue;
+                
+                const fullQuestion = questionDictionary[lowerKey] || key;
+                
+                // Pass the raw value through our translation function
+                const displayVal = formatAnswerText(key, value);
+
+                modalBody.innerHTML += `
+                    <div class="qa-block">
+                        <div class="question-text">${fullQuestion}</div>
+                        <div class="answer-text">${displayVal}</div>
+                    </div>
+                `;
+            }
+        }
+
+        document.getElementById('detailsModal').style.display = 'flex';
+    }
+
+    function closeModal() {
+        document.getElementById('detailsModal').style.display = 'none';
+    }
+
+    function generatePDF() {
+        const element = document.getElementById('printableArea');
+        const header = document.getElementById('pdfHeader');
+        
+        header.style.display = 'block';
+
+        const opt = {
+            margin:       0.5,
+            filename:     `${currentPatientId}_Assessment_Report.pdf`,
+            image:        { type: 'jpeg', quality: 0.98 },
+            html2canvas:  { scale: 2 },
+            jsPDF:        { unit: 'in', format: 'letter', orientation: 'portrait' }
+        };
+
+        html2pdf().set(opt).from(element).save().then(() => {
+            header.style.display = 'none';
+        });
+    }
+
+    document.getElementById('detailsModal').addEventListener('click', function(e) {
+        if (e.target === this) closeModal();
+    });
+
+    document.getElementById('searchInput').addEventListener('keyup', function(e) {
+        const term = e.target.value.toLowerCase();
+        const filteredData = globalData.filter(row => {
+            const pid = (row.scores['Patient ID'] || '').toString().toLowerCase();
+            return pid.includes(term);
+        });
+        renderTable(filteredData);
+    });
+
+    window.onload = fetchData;
+</script>
+</body>
+</html>
